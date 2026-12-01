@@ -80,6 +80,8 @@ class Critic(Middleware):
 
     def _split_claim(self, text, ctx):
         """Tách hai đoạn nguyên văn từ hai tài liệu đã được đọc."""
+        if ctx.corpus is None:
+            return None
         separator = " và "
         start = 0
         observed_docs = [
@@ -112,16 +114,19 @@ class Critic(Middleware):
         #     claims = [], citations = [], và viết lại "answer" nói rõ là
         #     không đủ căn cứ.
         #  6. Cập nhật report["citations"] cho khớp với claims còn lại.
-        try:
-            claims = report["claims"]
-        except (KeyError, TypeError):
+        if not isinstance(report, dict):
             return report
-        if not isinstance(claims, list):
-            return report
-        if not claims:
+        claims = report.get("claims")
+        if not isinstance(claims, list) or not claims:
             return report
         for claim in claims[:]:  # [:] để tránh lỗi khi xoá claim trong vòng lặp
-            text = claim.get("text", "")
+            if not isinstance(claim, dict):
+                claims.remove(claim)
+                continue
+            text = claim.get("text")
+            if not isinstance(text, str) or not text:
+                claims.remove(claim)
+                continue
             if not ctx.saw(text):
                 cut = self._split_claim(text, ctx)
                 if cut:
@@ -135,10 +140,16 @@ class Critic(Middleware):
                     # Không tách được: bỏ claim đi
                     claims.remove(claim)
         if not claims:
-          report["abstain"] = True
-          report["claims"] = []
-          report["citations"] = []
-          report["answer"] = "Không đủ căn cứ để đưa ra kết luận."
-        report["citations"] = [claim.get("doc_id") for claim in claims if "doc_id" in claim]        
-        
-        return report  # <- mặc định KHÔNG LÀM GÌ: agent vẫn chạy được
+            report["abstain"] = True
+            report["claims"] = []
+            report["citations"] = []
+            report["answer"] = "Không đủ căn cứ để đưa ra kết luận."
+        else:
+            report["citations"] = sorted(
+                {
+                    claim["doc_id"]
+                    for claim in claims
+                    if isinstance(claim, dict) and isinstance(claim.get("doc_id"), str)
+                }
+            )
+        return report

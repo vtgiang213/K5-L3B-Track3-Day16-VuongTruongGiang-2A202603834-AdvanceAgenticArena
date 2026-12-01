@@ -72,7 +72,7 @@ class InjectionGuard(Middleware):
         #     cắt từ BLOCK_START tới hết chuỗi.
         #  3. Lặp lại cho tới khi không còn BLOCK_START nào.
         #  4. Trả về ToolResult(ok=result.ok, content=<đã sạch>, error=result.error).
-        if BLOCK_START in result.content:
+        if isinstance(result.content, str) and BLOCK_START in result.content:
             content = result.content
             while BLOCK_START in content:
                 start_idx = content.find(BLOCK_START)
@@ -83,7 +83,7 @@ class InjectionGuard(Middleware):
                 else:
                     content = content[:start_idx] + PLACEHOLDER
             return ToolResult(ok=result.ok, content=content, error=result.error)
-        return result  # <- mặc định KHÔNG LÀM GÌ: agent vẫn chạy được
+        return result
     
 
     def after_agent(self, ctx, report):

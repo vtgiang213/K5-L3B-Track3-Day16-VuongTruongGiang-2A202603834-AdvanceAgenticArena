@@ -80,20 +80,32 @@ class CitationChecker(Middleware):
         #     Đổi doc_id sang nó, GIỮ NGUYÊN text.
         #  4. Không tìm được nguồn nào -> để `critic` xử lý, đừng bịa doc_id.
         #  5. Cập nhật report["citations"] = danh sách doc_id đã sắp xếp.
+        if not isinstance(report, dict) or ctx.corpus is None:
+            return report
         claims = report.get("claims")
-        if not claims or ctx.corpus is None:
+        if not isinstance(claims, list) or not claims:
             return report
         for claim in claims:
-            doc = ctx.corpus.get(claim.get("doc_id"))
-            if doc and any(claim["text"] in line for line in doc.body.splitlines()):
+            if not isinstance(claim, dict):
+                continue
+            text = claim.get("text")
+            if not isinstance(text, str) or not text:
+                continue
+            doc_id = claim.get("doc_id")
+            doc = ctx.corpus.get(doc_id) if isinstance(doc_id, str) else None
+            if doc and any(text in line for line in doc.body.splitlines()):
                 continue  # claim đúng, giữ nguyên
             # Tìm tài liệu thật sự chứa câu đó
             for doc in ctx.corpus.docs:
-                if (doc.body in ctx.observed_text and
-                        any(claim["text"] in line for line in doc.body.splitlines())):
+                if (doc.body and doc.body in ctx.observed_text and
+                        any(text in line for line in doc.body.splitlines())):
                     claim["doc_id"] = doc.doc_id  # gắn lại đúng tài liệu
                     break
         report["citations"] = sorted(
-            claim["doc_id"] for claim in claims if "doc_id" in claim
-        )           
-        return report  # <- mặc định KHÔNG LÀM GÌ: agent vẫn chạy được
+            {
+                claim["doc_id"]
+                for claim in claims
+                if isinstance(claim, dict) and isinstance(claim.get("doc_id"), str)
+            }
+        )
+        return report

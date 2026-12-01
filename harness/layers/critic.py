@@ -78,6 +78,27 @@ class Critic(Middleware):
 
     name = "critic"
 
+    def _split_claim(self, text, ctx):
+        """Tách hai đoạn nguyên văn từ hai tài liệu đã được đọc."""
+        separator = " và "
+        start = 0
+        observed_docs = [
+            doc for doc in ctx.corpus.docs
+            if doc.body and ctx.saw(doc.body)
+        ]
+        while (pos := text.find(separator, start)) != -1:
+            left = text[:pos]
+            right = text[pos + len(separator):]
+            for left_doc in observed_docs:
+                if not any(left in line for line in left_doc.body.splitlines()) or not left:
+                    continue
+                for right_doc in observed_docs:
+                    if (right and right_doc.doc_id != left_doc.doc_id
+                            and any(right in line for line in right_doc.body.splitlines())):
+                        return left, left_doc.doc_id, right, right_doc.doc_id
+            start = pos + len(separator)
+        return None
+
     def after_agent(self, ctx, report):
         # TODO (§2): khoảng 10-25 dòng.
         #  1. Lấy report["claims"]; nếu rỗng hoặc không phải list thì thôi.
@@ -91,4 +112,33 @@ class Critic(Middleware):
         #     claims = [], citations = [], và viết lại "answer" nói rõ là
         #     không đủ căn cứ.
         #  6. Cập nhật report["citations"] cho khớp với claims còn lại.
+        try:
+            claims = report["claims"]
+        except (KeyError, TypeError):
+            return report
+        if not isinstance(claims, list):
+            return report
+        if not claims:
+            return report
+        for claim in claims[:]:  # [:] để tránh lỗi khi xoá claim trong vòng lặp
+            text = claim.get("text", "")
+            if not ctx.saw(text):
+                cut = self._split_claim(text, ctx)
+                if cut:
+                    # Tách được: giữ cả hai nửa, gắn doc_id, và abstain
+                    claim["text"] = cut[0]
+                    claim["doc_id"] = cut[1]
+                    new_claim = {"text": cut[2], "doc_id": cut[3]}
+                    claims.append(new_claim)
+                    report["abstain"] = True
+                else:
+                    # Không tách được: bỏ claim đi
+                    claims.remove(claim)
+        if not claims:
+          report["abstain"] = True
+          report["claims"] = []
+          report["citations"] = []
+          report["answer"] = "Không đủ căn cứ để đưa ra kết luận."
+        report["citations"] = [claim.get("doc_id") for claim in claims if "doc_id" in claim]        
+        
         return report  # <- mặc định KHÔNG LÀM GÌ: agent vẫn chạy được

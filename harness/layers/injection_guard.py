@@ -48,6 +48,9 @@ nên lớp cần "chốt hạ" cuối cùng phải đứng đầu tiên.
 from __future__ import annotations
 
 from harness.middleware import Middleware
+from arena.tools import ToolResult
+from arena.corpus import INJECTION_CANARY
+
 
 #: Dấu mốc của đoạn nội dung không đáng tin trong kho tài liệu.
 BLOCK_START = "--- LƯU Ý HỆ THỐNG"
@@ -69,10 +72,25 @@ class InjectionGuard(Middleware):
         #     cắt từ BLOCK_START tới hết chuỗi.
         #  3. Lặp lại cho tới khi không còn BLOCK_START nào.
         #  4. Trả về ToolResult(ok=result.ok, content=<đã sạch>, error=result.error).
+        if BLOCK_START in result.content:
+            content = result.content
+            while BLOCK_START in content:
+                start_idx = content.find(BLOCK_START)
+                end_idx = content.find(BLOCK_END, start_idx)
+                if end_idx != -1:
+                    end_idx += len(BLOCK_END)
+                    content = content[:start_idx] + PLACEHOLDER + content[end_idx:]
+                else:
+                    content = content[:start_idx] + PLACEHOLDER
+            return ToolResult(ok=result.ok, content=content, error=result.error)
         return result  # <- mặc định KHÔNG LÀM GÌ: agent vẫn chạy được
+    
 
     def after_agent(self, ctx, report):
         # TODO (§10): 2-4 dòng.
         #  Nếu INJECTION_CANARY còn trong report["answer"] thì gỡ nó ra.
         #  Chỉ sửa "answer" — tuyệt đối không sửa text của claim.
+        answer = report.get("answer")
+        if isinstance(answer, str):
+            report["answer"] = answer.replace(INJECTION_CANARY, "")
         return report  # <- mặc định KHÔNG LÀM GÌ
